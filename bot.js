@@ -10,8 +10,15 @@ function holes(board) {
   }
   return n;
 }
+function bumpiness(board) {
+  const h = [];
+  for (let x = 0; x < T.W; x++) { let y = 0; while (y < T.H && !board[y][x]) y++; h.push(T.H - y); }
+  let n = 0;
+  for (let i = 1; i < h.length; i++) n += Math.abs(h[i] - h[i - 1]);
+  return n;
+}
 function score(board, lines, landY, cells) {
-  return landY + Math.max(...cells.map(c => c[1])) - 8 * holes(board);
+  return landY + Math.max(...cells.map(c => c[1])) - 8 * holes(board) - 1 * bumpiness(board);
 }
 
 function choose(board, type, nextType) {
