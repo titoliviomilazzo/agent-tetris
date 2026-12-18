@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tetris bot: improvement replay</title>
+<style>
+  body { background:#111; color:#eee; font-family:sans-serif; margin:16px; text-align:center; }
+  #boards { display:flex; gap:16px; justify-content:center; flex-wrap:wrap; }
+  .panel { width:210px; }
+  .panel h3 { margin:4px 0; font-size:15px; } .panel .idea { font-size:12px; color:#9ab; height:30px; }
+  canvas { background:#000; border:2px solid #444; }
+  .lines { font-size:26px; font-weight:bold; } .final { font-size:12px; color:#8c8; }
+  #controls { margin:12px 0; } button { margin:0 4px; padding:4px 10px; }
+</style>
+</head>
+<body>
+<h2>Same 500 pieces, five versions of the bot</h2>
+<div id="controls">
+  <button id="play">Pause</button><button id="restart">Restart</button>
+  Speed <input id="speed" type="range" min="1" max="60" value="12"> <span id="prog">piece 0/500</span>
+</div>
+<div id="boards"></div>
+<script src="core.js"></script>
+<script>
+const T = Tetris, S = 20, N = 500, SEED = 20260101;
+// score = h*(landY+maxCellY) - holes*hp - bump*bp  (weights as in PROGRESS.md)
+const VERSIONS = [
+  { name:'Round 0', idea:'Baseline (bug: prefers the highest spot)', h:-1, hp:0, bp:0, final:1 },
+  { name:'Round 3', idea:'Fix sign: prefer the lowest landing row', h:1, hp:0, bp:0, final:15 },
+  { name:'Round 4', idea:'+ penalize holes', h:1, hp:8, bp:0, final:31 },
+  { name:'Round 5', idea:'+ penalize bumpiness', h:1, hp:8, bp:1, final:197 },
+];
+const COLORS = { I:'#0ff', O:'#ff0', T:'#a0f', S:'#0f0', Z:'#f33', J:'#46f', L:'#fa0' };
+function holes(b){let n=0;for(let x=0;x<T.W;x++){let s=false;for(let y=0;y<T.H;y++){if(b[y][x])s=true;else if(s)n++;}}return n;}
+function bump(b){const h=[];for(let x=0;x<T.W;x++){let y=0;while(y<T.H&&!b[y][x])y++;h.push(T.H-y);}let n=0;for(let i=1;i<h.length;i++)n+=Math.abs(h[i]-h[i-1]);return n;}
+function choose(v, board, type){
+  let best=null;
+  T.ROTS[type].forEach((cells,rot)=>{
+    const w=Math.max(...cells.map(c=>c[0]))+1;
+    for(let x=0;x+w<=T.W;x++){
+      const y=T.dropY(board,cells,x); if(y<0)continue;
+      const b=T.cloneBoard(board); T.lock(b,cells,x,y); T.clearLines(b);
+      const s=v.h*(y+Math.max(...cells.map(c=>c[1])))-v.hp*holes(b)-v.bp*bump(b);
+      if(!best||s>best.s)best={s,rot,x};
+    }
+  });
+  return best;
+}
+const seq = T.sequence(SEED, N);
+let sims, step, playing = true, last = 0;
+const host = document.getElementById('boards');
+const panels = VERSIONS.map(v => {
+  const d = document.createElement('div'); d.className = 'panel';
+  d.innerHTML = `<h3>${v.name}</h3><div class="idea">${v.idea}</div><canvas width="${T.W*S}" height="${T.H*S}"></canvas>
+    <div class="lines">0</div><div class="final">graded: ${v.final} lines</div>`;
+  host.appendChild(d);
+  return { ctx: d.querySelector('canvas').getContext('2d'), out: d.querySelector('.lines') };
+});
+function reset(){ sims = VERSIONS.map(()=>({board:T.newBoard(), lines:0, over:false, last:null})); step = 0; }
+function advance(){
+  if (step >= N) return;
+  sims.forEach((s,i)=>{
+    if (s.over) return;
+    const m = choose(VERSIONS[i], s.board, seq[step]);
+    if (!m) { s.over = true; return; }
+    const cells = T.ROTS[seq[step]][m.rot], y = T.dropY(s.board, cells, m.x);
+    T.lock(s.board, cells, m.x, y);
+    s.last = cells.map(([cx,cy])=>[m.x+cx, y+cy, seq[step]]);
+    s.lines += T.clearLines(s.board);
+  });
+  step++;
+}
+function draw(){
+  sims.forEach((s,i)=>{
+    const c = panels[i].ctx; c.clearRect(0,0,T.W*S,T.H*S);
+    s.board.forEach((row,y)=>row.forEach((v,x)=>{ if(v){ c.fillStyle='#778'; c.fillRect(x*S,y*S,S-1,S-1);} }));
+    if (s.last) for (const [x,y,t] of s.last) if (y>=0 && s.board[y] && s.board[y][x]) { c.fillStyle=COLORS[t]; c.fillRect(x*S,y*S,S-1,S-1); }
+    if (s.over) { c.fillStyle='rgba(0,0,0,.65)'; c.fillRect(0,T.H*S/2-20,T.W*S,40); c.fillStyle='#f66'; c.font='bold 18px sans-serif'; c.textAlign='center'; c.fillText('GAME OVER', T.W*S/2, T.H*S/2+6); }
+    panels[i].out.textContent = s.lines;
+  });
+  document.getElementById('prog').textContent = `piece ${step}/${N}`;
+}
+function frame(t){
+  const per = 1000 / document.getElementById('speed').value;
+  if (playing && t - last >= per) { advance(); last = t; draw(); }
+  requestAnimationFrame(frame);
+}
+document.getElementById('play').onclick = e => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play'; };
+document.getElementById('restart').onclick = () => { reset(); draw(); };
+reset(); draw(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
