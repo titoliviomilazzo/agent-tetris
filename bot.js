@@ -3,7 +3,7 @@ const T = typeof require !== 'undefined' ? require('./core.js') : window.Tetris;
 
 // Baseline: put the piece as low as possible.
 function score(board, lines, landY, cells) {
-  return -(landY + Math.max(...cells.map(c => c[1])));
+  return landY + Math.max(...cells.map(c => c[1]));
 }
 
 function choose(board, type, nextType) {
